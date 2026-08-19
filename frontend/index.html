@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>NotebookLM Clone</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-50">
+    <div class="container mx-auto px-4 py-8">
+        <h1 class="text-4xl font-bold mb-4">📚 NotebookLM Clone</h1>
+        <p class="text-gray-600 mb-8">Built on S17Code Agents | Real-time Visibility</p>
+        
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+            <!-- Agent Nodes -->
+            <div class="bg-white rounded-lg shadow p-6">
+                <h2 class="text-xl font-semibold mb-4">🧠 Active Agents</h2>
+                <div id="agent-nodes" class="space-y-2">
+                    <div class="flex items-center gap-2 text-green-600">
+                        <span class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span>
+                        document-processor (ingesting PDFs)
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Commands -->
+            <div class="bg-white rounded-lg shadow p-6">
+                <h2 class="text-xl font-semibold mb-4">📋 Commands</h2>
+                <div id="command-log" class="space-y-2 font-mono text-sm">
+                    <div class="text-gray-700">$ python rag_pipeline.py --file doc.pdf</div>
+                </div>
+            </div>
+            
+            <!-- Test Status -->
+            <div class="bg-white rounded-lg shadow p-6">
+                <h2 class="text-xl font-semibold mb-4">🧪 Test Status</h2>
+                <div id="test-result" class="text-2xl font-bold text-red-600">
+                    🔴 FAIL: Cross-notebook isolation test failed
+                </div>
+                <button onclick="runTests()" class="mt-4 bg-blue-500 text-white px-4 py-2 rounded hover:bg-blue-600">
+                    ▶ Run Tests
+                </button>
+            </div>
+        </div>
+        
+        <!-- Upload -->
+        <div class="mt-6 bg-white rounded-lg shadow p-6">
+            <h2 class="text-xl font-semibold mb-4">📤 Upload Document</h2>
+            <form id="upload-form" class="space-y-4">
+                <input type="text" id="notebook-name" class="block w-full rounded-md border p-2" placeholder="Notebook Name">
+                <input type="file" id="file-input" class="block w-full" accept=".pdf,.txt">
+                <button type="submit" class="bg-green-500 text-white px-6 py-2 rounded hover:bg-green-600">
+                    Upload & Process
+                </button>
+            </form>
+            <div id="upload-status" class="mt-4 text-sm text-gray-600"></div>
+        </div>
+    </div>
+    
+    <script>
+        const eventSource = new EventSource('http://localhost:8000/api/events');
+        
+        eventSource.onmessage = function(e) {
+            const event = JSON.parse(e.data);
+            if (event.type === 'AGENT_SPAWNED') {
+                const container = document.getElementById('agent-nodes');
+                const div = document.createElement('div');
+                div.className = 'flex items-center gap-2 text-green-600';
+                div.innerHTML = `<span class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span> ${event.data.name} (${event.data.role})`;
+                container.prepend(div);
+            }
+            if (event.type === 'COMMAND_RUNNING') {
+                const container = document.getElementById('command-log');
+                const div = document.createElement('div');
+                div.className = 'text-gray-700 font-mono text-sm';
+                div.textContent = `$ ${event.data.cmd}`;
+                container.prepend(div);
+            }
+            if (event.type === 'TEST_FAIL') {
+                document.getElementById('test-result').innerHTML = `🔴 FAIL: ${event.data.msg}`;
+            }
+            if (event.type === 'TEST_PASS') {
+                document.getElementById('test-result').innerHTML = `🟢 PASS: ${event.data.msg}`;
+            }
+        };
+        
+        document.getElementById('upload-form').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const name = document.getElementById('notebook-name').value;
+            const file = document.getElementById('file-input').files[0];
+            if (!name || !file) return alert('Fill all fields');
+            const nb = await fetch('http://localhost:8000/api/notebooks', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({name})
+            });
+            const notebook = await nb.json();
+            const formData = new FormData();
+            formData.append('file', file);
+            await fetch(`http://localhost:8000/api/notebooks/${notebook.id}/upload`, {
+                method: 'POST',
+                body: formData
+            });
+            document.getElementById('upload-status').innerHTML = `✅ Uploaded: ${file.name}`;
+        });
+        
+        async function runTests() {
+            document.getElementById('test-result').innerHTML = '⏳ Running tests...';
+            await fetch('http://localhost:8000/api/run-tests', {method: 'POST'});
+        }
+    </script>
+</body>
+</html>
